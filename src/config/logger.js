@@ -8,14 +8,24 @@ const enumerateErrorFormat = winston.format((info) => {
   return info;
 });
 
+const devFormat = winston.format.combine(
+  enumerateErrorFormat(),
+  winston.format.colorize(),
+  winston.format.timestamp({ format: 'HH:mm:ss' }),
+  winston.format.splat(),
+  winston.format.printf(({ timestamp, level, message }) => `${timestamp} ${level}: ${message}`),
+);
+
+const prodFormat = winston.format.combine(
+  enumerateErrorFormat(),
+  winston.format.timestamp(),
+  winston.format.splat(),
+  winston.format.json(),
+);
+
 const logger = winston.createLogger({
   level: config.env === 'development' ? 'debug' : 'info',
-  format: winston.format.combine(
-    enumerateErrorFormat(),
-    config.env === 'development' ? winston.format.colorize() : winston.format.uncolorize(),
-    winston.format.splat(),
-    winston.format.printf(({ level, message }) => `${level}: ${message}`)
-  ),
+  format: config.env === 'production' ? prodFormat : devFormat,
   transports: [
     new winston.transports.Console({
       stderrLevels: ['error'],
