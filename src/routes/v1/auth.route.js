@@ -1,16 +1,24 @@
 const express = require('express');
+const auth = require('../../middlewares/auth');
 const validate = require('../../middlewares/validate');
+const { sensitiveLimiter } = require('../../middlewares/rateLimiter');
 const authValidation = require('../../validations/auth.validation');
 const authController = require('../../controllers/auth.controller');
+const config = require('../../config/config');
 
 const router = express.Router();
 
+const applySensitiveLimiter = config.env === 'test' ? (req, res, next) => next() : sensitiveLimiter;
+
 router.post('/register', validate(authValidation.register), authController.register);
 router.post('/login', validate(authValidation.login), authController.login);
+router.post('/refresh-tokens', validate(authValidation.refreshTokens), authController.refreshTokens);
 router.post('/logout', validate(authValidation.logout), authController.logout);
+router.post('/logout-all', auth(), authController.logoutAll);
+router.get('/me', auth(), authController.getMe);
 
-router.post('/forgot-password', validate(authValidation.forgotPassword), authController.forgotPassword);
-router.post('/reset-password', validate(authValidation.resetPassword), authController.resetPassword);
+router.post('/forgot-password', applySensitiveLimiter, validate(authValidation.forgotPassword), authController.forgotPassword);
+router.post('/reset-password', applySensitiveLimiter, validate(authValidation.resetPassword), authController.resetPassword);
 
 module.exports = router;
 
@@ -18,14 +26,14 @@ module.exports = router;
  * @swagger
  * tags:
  *   name: Auth
- *   description: Authentication
+ *   description: Stateful authentication, token rotation, and password recovery
  */
 
 /**
  * @swagger
  * /auth/register:
  *   post:
- *     summary: Register as user
+ *     summary: Register as CUSTOMER or VENDOR
  *     tags: [Auth]
  *     requestBody:
  *       required: true
@@ -33,51 +41,34 @@ module.exports = router;
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - name
- *               - email
- *               - password
+ *             required: [name, email, password]
  *             properties:
  *               name:
  *                 type: string
  *               email:
  *                 type: string
  *                 format: email
- *                 description: must be unique
  *               password:
  *                 type: string
- *                 format: password
- *                 minLength: 6
+ *                 minLength: 8
  *               role:
  *                 type: string
- *                 enum: [ADMIN, VENDOR, CUSTOMER]
+ *                 enum: [CUSTOMER, VENDOR]
  *                 default: CUSTOMER
- *             example:
- *               name: John Doe
- *               email: vendor@example.com
- *               password: password123
- *               role: VENDOR
  *     responses:
  *       "201":
  *         description: Created
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 user:
- *                   $ref: '#/components/schemas/User'
- *                 tokens:
- *                   $ref: '#/components/schemas/AuthTokens'
  *       "400":
- *         $ref: '#/components/responses/DuplicateEmail'
+ *         description: Validation error (including blocked ADMIN role)
+ *       "409":
+ *         description: Email already taken
  */
 
 /**
  * @swagger
  * /auth/login:
  *   post:
- *     summary: Login
+ *     summary: Login with email and password
  *     tags: [Auth]
  *     requestBody:
  *       required: true
@@ -85,52 +76,95 @@ module.exports = router;
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - email
- *               - password
+ *             required: [email, password]
  *             properties:
  *               email:
  *                 type: string
  *                 format: email
  *               password:
  *                 type: string
- *                 format: password
- *             example:
- *               email: vendor@example.com
- *               password: password123
  *     responses:
  *       "200":
  *         description: OK
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 user:
- *                   $ref: '#/components/schemas/User'
- *                 tokens:
- *                   $ref: '#/components/schemas/AuthTokens'
  *       "401":
- *         description: Invalid email or password
+ *         description: Incorrect email or password
+ */
+
+/**
+ * @swagger
+ * /auth/refresh-tokens:
+ *   post:
+ *     summary: Rotate refresh token (with reuse detection)
+ *     tags: [Auth]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [refreshToken]
+ *             properties:
+ *               refreshToken:
+ *                 type: string
+ *     responses:
+ *       "200":
+ *         description: New access and refresh tokens issued
+ *       "401":
+ *         description: Invalid, expired, or reused token (entire family revoked)
  */
 
 /**
  * @swagger
  * /auth/logout:
  *   post:
- *     summary: Logout
+ *     summary: Revoke current refresh token
  *     tags: [Auth]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [refreshToken]
+ *             properties:
+ *               refreshToken:
+ *                 type: string
  *     responses:
- *       "204":
- *         description: No content
+ *       "200":
+ *         description: Logged out
+ */
+
+/**
+ * @swagger
+ * /auth/logout-all:
+ *   post:
+ *     summary: Revoke all active refresh tokens for current user
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       "200":
+ *         description: All sessions revoked
+ */
+
+/**
+ * @swagger
+ * /auth/me:
+ *   get:
+ *     summary: Get current authenticated user profile
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       "200":
+ *         description: Current user profile
  */
 
 /**
  * @swagger
  * /auth/forgot-password:
  *   post:
- *     summary: Request password reset email
- *     description: An email will be sent to the user with a token to reset their password.
+ *     summary: Request password reset email (real SMTP, anti-enumeration)
  *     tags: [Auth]
  *     requestBody:
  *       required: true
@@ -138,54 +172,38 @@ module.exports = router;
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - email
+ *             required: [email]
  *             properties:
  *               email:
  *                 type: string
  *                 format: email
- *             example:
- *               email: vendor@example.com
  *     responses:
- *       "204":
- *         description: No content. Email successfully sent.
- *       "404":
- *         description: Not found. User with this email does not exist.
+ *       "200":
+ *         description: Generic success message
  */
 
 /**
  * @swagger
  * /auth/reset-password:
  *   post:
- *     summary: Reset password
- *     description: Use the token sent to the email to create a new password.
+ *     summary: Reset password using single-use DB token and revoke all sessions
  *     tags: [Auth]
- *     parameters:
- *       - in: query
- *         name: token
- *         required: true
- *         schema:
- *           type: string
- *         description: The reset password token
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - password
+ *             required: [token, password]
  *             properties:
+ *               token:
+ *                 type: string
  *               password:
  *                 type: string
- *                 format: password
  *                 minLength: 8
- *                 description: New password
- *             example:
- *               password: newpassword123
  *     responses:
- *       "204":
- *         description: No content. Password successfully updated.
+ *       "200":
+ *         description: Password updated
  *       "401":
- *         description: Unauthorized. Token is invalid or expired.
+ *         description: Invalid or expired reset token
  */
