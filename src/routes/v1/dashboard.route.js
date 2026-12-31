@@ -4,7 +4,7 @@ const dashboardController = require('../../controllers/dashboard.controller');
 
 const router = express.Router();
 
-router.route('/').get(auth('manageUsers'), dashboardController.getAdminStats);
+router.route('/').get(auth('getAdminDashboard'), dashboardController.getAdminStats);
 
 module.exports = router;
 

@@ -1,6 +1,6 @@
 const allRoles = {
-  CUSTOMER: ['getSpaces', 'createReservation', 'getReservations', 'manageReservations'],
-  VENDOR: ['getSpaces', 'manageSpaces', 'getReservations', 'manageReservations', 'manageAmenities'],
+  CUSTOMER: ['getSpaces', 'createReservation', 'getReservations', 'cancelOwnReservation', 'createPayment'],
+  VENDOR: ['getSpaces', 'manageSpaces', 'getReservations', 'manageReservations', 'getVendorDashboard'],
   ADMIN: [
     'getUsers',
     'manageUsers',
@@ -10,8 +10,9 @@ const allRoles = {
     'createReservation',
     'getReservations',
     'manageReservations',
-    'manageUsers',
     'manageAmenities',
+    'getAdminDashboard',
+    'getAuditLogs',
   ],
 };
 

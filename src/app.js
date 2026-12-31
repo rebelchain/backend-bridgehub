@@ -1,65 +1,77 @@
 const express = require('express');
 const helmet = require('helmet');
-const xss = require('xss-clean');
 const compression = require('compression');
 const cors = require('cors');
 const passport = require('passport');
-const { status } = require('http-status');
 const config = require('./config/config');
 const morgan = require('./config/morgan');
 const { jwtStrategy } = require('./config/passport');
-const { authLimiter } = require('./middlewares/rateLimiter');
+const requestId = require('./middlewares/requestId');
+const { globalLimiter, authLimiter } = require('./middlewares/rateLimiter');
 const routes = require('./routes/v1');
 const { errorConverter, errorHandler } = require('./middlewares/error');
 const ApiError = require('./utils/ApiError');
 
 const app = express();
 
+// Trust reverse proxy (Caddy/Nginx) for accurate client IP & rate limiting
+app.set('trust proxy', 1);
+
+// Attach correlation ID to every request
+app.use(requestId);
+
 if (config.env !== 'test') {
   app.use(morgan.successHandler);
   app.use(morgan.errorHandler);
 }
 
-// set security HTTP headers
+// Security HTTP headers
 app.use(helmet());
 
-// parse json request body
-app.use(express.json());
+// Strict CORS whitelist
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin || config.corsOrigins.includes(origin) || config.env === 'test') {
+      return callback(null, true);
+    }
+    return callback(new ApiError(403, 'Not allowed by CORS policy'));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Idempotency-Key', 'X-Webhook-Signature'],
+};
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
-// parse urlencoded request body
-app.use(express.urlencoded({ extended: true }));
+// Parse JSON and URL-encoded bodies with strict size limits
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
-// sanitize request data
-app.use(xss());
-
-// gzip compression
+// Gzip compression
 app.use(compression());
 
-// enable cors
-app.use(cors());
-app.options('*', cors());
-
-// jwt authentication
+// JWT authentication
 app.use(passport.initialize());
 passport.use('jwt', jwtStrategy);
 
-// limit repeated failed requests to auth endpoints
-if (config.env === 'production') {
+// Rate limiting
+if (config.env !== 'test') {
+  app.use('/v1', globalLimiter);
   app.use('/v1/auth', authLimiter);
 }
 
-// v1 api routes
+// v1 API routes
 app.use('/v1', routes);
 
-// send back a 404 error for any unknown api request
+// 404 for unknown routes
 app.use((req, res, next) => {
-  next(new ApiError(status.NOT_FOUND, 'Not found'));
+  next(new ApiError(404, 'Not found'));
 });
 
-// convert error to ApiError, if needed
+// Convert error to ApiError if needed
 app.use(errorConverter);
 
-// handle error
+// Centralized error handler
 app.use(errorHandler);
 
 module.exports = app;
