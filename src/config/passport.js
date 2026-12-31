@@ -1,7 +1,7 @@
 const { Strategy: JwtStrategy, ExtractJwt } = require('passport-jwt');
 const config = require('./config');
 const { tokenTypes } = require('./tokens');
-const prisma = require('../../prisma')
+const prisma = require('../../prisma');
 
 const jwtOptions = {
   secretOrKey: config.jwt.secret,
@@ -11,15 +11,26 @@ const jwtOptions = {
 const jwtVerify = async (payload, done) => {
   try {
     if (payload.type !== tokenTypes.ACCESS) {
-      throw new Error('Invalid token type');
+      return done(null, false);
     }
-    const user = await prisma.user.findFirst({where: {id: payload.sub}});
+    const user = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        isEmailVerified: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
     if (!user) {
       return done(null, false);
     }
-    done(null, user);
+    return done(null, user);
   } catch (error) {
-    done(error, false);
+    return done(error, false);
   }
 };
 
