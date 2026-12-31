@@ -7,6 +7,6 @@ module.exports = defineConfig({
     filePath: 'prisma/schema.prisma',
   },
   migrate: {
-    datasourceUrl: process.env.DB_URL,
+    datasourceUrl: process.env.DATABASE_URL,
   },
 });

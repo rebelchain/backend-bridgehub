@@ -5,13 +5,16 @@ const logger = require('../config/logger');
 const transport = nodemailer.createTransport({
   host: config.email.smtp.host,
   port: config.email.smtp.port,
-  auth: {
-    user: config.email.smtp.auth.user,
-    pass: config.email.smtp.auth.pass,
-  },
+  secure: config.email.smtp.secure,
+  ...(config.email.smtp.auth && {
+    auth: {
+      user: config.email.smtp.auth.user,
+      pass: config.email.smtp.auth.pass,
+    },
+  }),
 });
 /* istanbul ignore next */
-if (config.env !== 'test') {
+if (config.env !== 'test' && config.email.smtp.host) {
   transport
     .verify()
     .then(() => logger.info('Connected to email server'))
