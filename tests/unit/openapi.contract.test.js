@@ -51,6 +51,9 @@ describe('Gate 1-3 OpenAPI Contract & Health Probes', () => {
       '/reservations/{reservationId}/cancel',
       '/payments/webhook',
       '/payments/{paymentId}/simulate',
+      '/dashboard/admin',
+      '/dashboard/vendor',
+      '/audit-logs',
     ];
 
     requiredPaths.forEach((requiredPath) => {
