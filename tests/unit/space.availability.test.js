@@ -151,4 +151,106 @@ describe('Gate 3 Space Approval & Availability Slots Engine', () => {
     expect(slots).toHaveLength(4); // 09-10, 10-11, 11-12, 12-13
     expect(slots.map((s) => s.status)).toEqual(['AVAILABLE', 'BOOKED', 'BOOKED', 'AVAILABLE']);
   });
+
+  test('PATCH /v1/spaces/:id rejects non-owner vendor with 403', async () => {
+    const otherVendorId = '66666666-6666-4666-8666-666666666666';
+    const otherToken = tokenService.generateAccessToken({ id: otherVendorId, role: 'VENDOR' }).token;
+
+    prisma.user.findUnique.mockResolvedValue({
+      id: otherVendorId,
+      name: 'Other Vendor',
+      email: 'other@test.com',
+      role: 'VENDOR',
+    });
+    prisma.space.findUnique.mockResolvedValue({
+      id: SPACE_UUID,
+      vendorId: VENDOR_UUID,
+      openHour: 8,
+      closeHour: 22,
+      approvalStatus: 'APPROVED',
+    });
+
+    const res = await request(app)
+      .patch(`/v1/spaces/${SPACE_UUID}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ name: 'Hijacked Space Name' });
+
+    expect(res.status).toBe(403);
+    expect(prisma.space.update).not.toHaveBeenCalled();
+  });
+
+  test('PATCH /v1/spaces/:id resets REJECTED space back to PENDING when revised by owner vendor', async () => {
+    const vendorToken = tokenService.generateAccessToken({ id: VENDOR_UUID, role: 'VENDOR' }).token;
+
+    prisma.user.findUnique.mockResolvedValue({
+      id: VENDOR_UUID,
+      name: 'Owner Vendor',
+      email: 'owner@test.com',
+      role: 'VENDOR',
+    });
+    prisma.space.findUnique.mockResolvedValue({
+      id: SPACE_UUID,
+      vendorId: VENDOR_UUID,
+      openHour: 8,
+      closeHour: 22,
+      approvalStatus: 'REJECTED',
+      rejectionReason: 'Address incomplete',
+    });
+    prisma.space.update.mockResolvedValue({
+      id: SPACE_UUID,
+      vendorId: VENDOR_UUID,
+      address: 'Jl. Tunjungan No. 100, Surabaya',
+      approvalStatus: 'PENDING',
+      rejectionReason: null,
+    });
+
+    const res = await request(app)
+      .patch(`/v1/spaces/${SPACE_UUID}`)
+      .set('Authorization', `Bearer ${vendorToken}`)
+      .send({ address: 'Jl. Tunjungan No. 100, Surabaya' });
+
+    expect(res.status).toBe(200);
+    expect(prisma.space.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          approvalStatus: 'PENDING',
+          rejectionReason: null,
+        }),
+      }),
+    );
+  });
+
+  test('GET /v1/spaces/mine strictly scopes query to authenticated vendorId', async () => {
+    const vendorToken = tokenService.generateAccessToken({ id: VENDOR_UUID, role: 'VENDOR' }).token;
+
+    prisma.user.findUnique.mockResolvedValue({
+      id: VENDOR_UUID,
+      name: 'Owner Vendor',
+      email: 'owner@test.com',
+      role: 'VENDOR',
+    });
+    prisma.space.findMany.mockResolvedValue([]);
+    prisma.space.count.mockResolvedValue(0);
+
+    const res = await request(app).get('/v1/spaces/mine').set('Authorization', `Bearer ${vendorToken}`);
+
+    expect(res.status).toBe(200);
+    expect(prisma.space.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ vendorId: VENDOR_UUID }),
+      }),
+    );
+  });
+
+  test('public GET /v1/spaces/:id returns 404 for unapproved PENDING space', async () => {
+    prisma.space.findUnique.mockResolvedValue({
+      id: SPACE_UUID,
+      vendorId: VENDOR_UUID,
+      name: 'Hidden Pending Room',
+      approvalStatus: 'PENDING',
+    });
+
+    const res = await request(app).get(`/v1/spaces/${SPACE_UUID}`);
+    expect(res.status).toBe(404);
+  });
 });
