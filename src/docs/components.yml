@@ -115,6 +115,36 @@ components:
           type: string
           enum: [AVAILABLE, BOOKED, PAST]
 
+    Reservation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        spaceId: { type: string, format: uuid }
+        startTime: { type: string, format: date-time }
+        endTime: { type: string, format: date-time }
+        totalPrice: { type: integer }
+        status:
+          type: string
+          enum: [PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED]
+        expiresAt: { type: string, format: date-time, nullable: true }
+
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        reservationId: { type: string, format: uuid }
+        amount: { type: integer }
+        method:
+          type: string
+          enum: [QRIS, VIRTUAL_ACCOUNT, EWALLET]
+        status:
+          type: string
+          enum: [PENDING, PAID, FAILED, REFUNDED, EXPIRED]
+        externalRef: { type: string }
+        idempotencyKey: { type: string }
+        paidAt: { type: string, format: date-time, nullable: true }
+
     PaginationMeta:
       type: object
       properties:
