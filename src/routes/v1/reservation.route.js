@@ -20,12 +20,8 @@ router
   .get(auth('getReservations'), validate(reservationValidation.getReservation), reservationController.getReservation);
 
 router
-  .route('/:reservationId/status')
-  .patch(
-    auth('manageReservations'),
-    validate(reservationValidation.updateReservationStatus),
-    reservationController.updateStatus,
-  );
+  .route('/:reservationId/cancel')
+  .post(auth('getReservations'), validate(reservationValidation.cancelReservation), reservationController.cancelReservation);
 
 module.exports = router;
 
@@ -33,15 +29,14 @@ module.exports = router;
  * @swagger
  * tags:
  *   name: Reservations
- *   description: Reservation and booking management
+ *   description: Concurrency-safe booking with PostgreSQL advisory lock, anti-IDOR guards, and cancellation
  */
 
 /**
  * @swagger
  * /reservations:
  *   post:
- *     summary: Create a reservation
- *     description: Customers can book a coworking space. Requires 'createReservation' permission.
+ *     summary: Create a reservation with 15-minute payment hold (anti double-booking lock)
  *     tags: [Reservations]
  *     security:
  *       - bearerAuth: []
@@ -51,80 +46,44 @@ module.exports = router;
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - spaceId
- *               - startTime
- *               - endTime
+ *             required: [spaceId, startTime, endTime]
  *             properties:
- *               spaceId:
- *                 type: string
- *                 description: ID of the Space being booked
- *               startTime:
- *                 type: string
- *                 format: date-time
- *                 description: Booking start time
- *               endTime:
- *                 type: string
- *                 format: date-time
- *                 description: Booking end time
- *             example:
- *               spaceId: "60d0fe4f5311236168a109ca"
- *               startTime: "2026-09-10T09:00:00.000Z"
- *               endTime: "2026-09-10T12:00:00.000Z"
+ *               spaceId: { type: string, format: uuid }
+ *               startTime: { type: string, format: date-time }
+ *               endTime: { type: string, format: date-time }
+ *               paymentMethod: { type: string, enum: [QRIS, VIRTUAL_ACCOUNT, EWALLET], default: QRIS }
  *     responses:
- *       "201":
- *         description: Created
- *       "401":
- *         $ref: '#/components/responses/Unauthorized'
- *       "403":
- *         $ref: '#/components/responses/Forbidden'
- *
+ *       "201": { description: Reservation and pending Payment created }
+ *       "400": { $ref: '#/components/responses/BadRequest' }
+ *       "404": { $ref: '#/components/responses/NotFound' }
+ *       "409": { $ref: '#/components/responses/Conflict' }
  *   get:
- *     summary: Get all reservations
- *     description: Customers see their own bookings. Vendors see bookings for their spaces. Admins see all. Requires 'getReservations' permission.
+ *     summary: List reservations scoped by role (Customer own, Vendor spaces, Admin all)
  *     tags: [Reservations]
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: query
  *         name: status
- *         schema:
- *           type: string
- *         description: Filter by status (e.g., PENDING, CONFIRMED, CANCELLED)
+ *         schema: { type: string, enum: [PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED] }
  *       - in: query
- *         name: sortBy
- *         schema:
- *           type: string
- *         description: sort by query in the form of field:desc/asc (ex. createdAt:desc)
- *       - in: query
- *         name: limit
- *         schema:
- *           type: integer
- *           minimum: 1
- *         default: 10
- *         description: Maximum number of records per page
+ *         name: spaceId
+ *         schema: { type: string, format: uuid }
  *       - in: query
  *         name: page
- *         schema:
- *           type: integer
- *           minimum: 1
- *           default: 1
- *         description: Page number
+ *         schema: { type: integer, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 20 }
  *     responses:
- *       "200":
- *         description: OK
- *       "401":
- *         $ref: '#/components/responses/Unauthorized'
- *       "403":
- *         $ref: '#/components/responses/Forbidden'
+ *       "200": { description: Paginated reservations }
  */
 
 /**
  * @swagger
  * /reservations/{reservationId}:
  *   get:
- *     summary: Get a specific reservation
- *     description: Fetch details of a single reservation. Requires 'getReservations' permission.
+ *     summary: Get reservation detail (owner Customer, owning Vendor, or Admin only)
  *     tags: [Reservations]
  *     security:
  *       - bearerAuth: []
@@ -132,26 +91,18 @@ module.exports = router;
  *       - in: path
  *         name: reservationId
  *         required: true
- *         schema:
- *           type: string
- *         description: Reservation ID
+ *         schema: { type: string, format: uuid }
  *     responses:
- *       "200":
- *         description: OK
- *       "401":
- *         $ref: '#/components/responses/Unauthorized'
- *       "403":
- *         $ref: '#/components/responses/Forbidden'
- *       "404":
- *         $ref: '#/components/responses/NotFound'
+ *       "200": { description: Reservation detail with payment status }
+ *       "403": { $ref: '#/components/responses/Forbidden' }
+ *       "404": { $ref: '#/components/responses/NotFound' }
  */
 
 /**
  * @swagger
- * /reservations/{reservationId}/status:
- *   patch:
- *     summary: Update reservation status
- *     description: Vendors/Admins can approve or cancel a booking. Requires 'manageReservations' permission.
+ * /reservations/{reservationId}/cancel:
+ *   post:
+ *     summary: Cancel a reservation (Customer for own PENDING_PAYMENT; Vendor/Admin for PENDING_PAYMENT or CONFIRMED)
  *     tags: [Reservations]
  *     security:
  *       - bearerAuth: []
@@ -159,30 +110,17 @@ module.exports = router;
  *       - in: path
  *         name: reservationId
  *         required: true
- *         schema:
- *           type: string
- *         description: Reservation ID
+ *         schema: { type: string, format: uuid }
  *     requestBody:
- *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - status
  *             properties:
- *               status:
- *                 type: string
- *                 enum: [PENDING, CONFIRMED, CANCELLED]
- *             example:
- *               status: "CONFIRMED"
+ *               reason: { type: string }
  *     responses:
- *       "200":
- *         description: OK
- *       "401":
- *         $ref: '#/components/responses/Unauthorized'
- *       "403":
- *         $ref: '#/components/responses/Forbidden'
- *       "404":
- *         $ref: '#/components/responses/NotFound'
+ *       "200": { description: Reservation cancelled (paid payments marked REFUNDED) }
+ *       "400": { $ref: '#/components/responses/BadRequest' }
+ *       "403": { $ref: '#/components/responses/Forbidden' }
+ *       "404": { $ref: '#/components/responses/NotFound' }
  */
