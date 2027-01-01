@@ -1,16 +1,13 @@
 const prisma = require('../../prisma');
 const ApiError = require('../utils/ApiError');
 
-/**
- * Membuat Amenity baru
- */
 const createAmenity = async (amenityBody) => {
   const existingAmenity = await prisma.amenity.findFirst({
     where: { name: { equals: amenityBody.name, mode: 'insensitive' } },
   });
 
   if (existingAmenity) {
-    throw new ApiError(400, 'Amenity already exists');
+    throw new ApiError(409, 'Amenity already exists');
   }
 
   return prisma.amenity.create({
@@ -18,18 +15,37 @@ const createAmenity = async (amenityBody) => {
   });
 };
 
-/**
- * Mengambil semua daftar Amenity
- */
-const queryAmenities = async () => {
-  return prisma.amenity.findMany({
-    orderBy: { name: 'asc' },
-  });
+const queryAmenities = async ({ name, page = 1, limit = 50 } = {}) => {
+  const where = {};
+  if (name) {
+    where.name = { contains: name, mode: 'insensitive' };
+  }
+
+  const numericPage = Number(page) || 1;
+  const numericLimit = Number(limit) || 50;
+  const skip = (numericPage - 1) * numericLimit;
+
+  const [items, totalItems] = await Promise.all([
+    prisma.amenity.findMany({
+      where,
+      orderBy: { name: 'asc' },
+      skip,
+      take: numericLimit,
+    }),
+    prisma.amenity.count({ where }),
+  ]);
+
+  return {
+    items,
+    meta: {
+      page: numericPage,
+      limit: numericLimit,
+      totalItems,
+      totalPages: Math.ceil(totalItems / numericLimit),
+    },
+  };
 };
 
-/**
- * Mengambil Amenity berdasarkan ID
- */
 const getAmenityById = async (id) => {
   const amenity = await prisma.amenity.findUnique({
     where: { id },
@@ -42,9 +58,6 @@ const getAmenityById = async (id) => {
   return amenity;
 };
 
-/**
- * Memperbarui Amenity berdasarkan ID
- */
 const updateAmenityById = async (amenityId, updateBody) => {
   await getAmenityById(amenityId);
 
@@ -57,7 +70,7 @@ const updateAmenityById = async (amenityId, updateBody) => {
     });
 
     if (existingAmenity) {
-      throw new ApiError(400, 'Amenity name already taken');
+      throw new ApiError(409, 'Amenity name already taken');
     }
   }
 
@@ -67,9 +80,6 @@ const updateAmenityById = async (amenityId, updateBody) => {
   });
 };
 
-/**
- * Menghapus Amenity berdasarkan ID
- */
 const deleteAmenityById = async (amenityId) => {
   await getAmenityById(amenityId);
 
