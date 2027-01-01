@@ -39,8 +39,20 @@ Set `FRONTEND_URL`, `CORS_ORIGINS`, `API_DOMAIN`, and real SMTP credentials in `
 
 ## 4. Build, start, and sync database
 
+### Shared VPS with existing host Nginx (recommended if Nginx hosts other sites)
+
+Default `docker compose up -d --build` starts **only** `postgres` and `api` (bound strictly to `127.0.0.1:5000`, never exposed publicly). Keep your existing Nginx and PM2 bots untouched, and point your Nginx site block (`backend-coworking`) to `http://127.0.0.1:5000`.
+
 ```bash
 docker compose up -d --build
+docker compose exec api npx prisma db push
+docker compose exec api npm run seed
+```
+
+### Dedicated VPS with Caddy Auto-SSL (only if port 80/443 are unused)
+
+```bash
+docker compose --profile caddy up -d --build
 docker compose exec api npx prisma db push
 docker compose exec api npm run seed
 ```

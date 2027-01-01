@@ -10,15 +10,15 @@ services:
     command:
       - postgres
       - -c
-      - shared_buffers=128MB
+      - shared_buffers=96MB
       - -c
       - work_mem=4MB
       - -c
-      - effective_cache_size=256MB
+      - effective_cache_size=192MB
       - -c
-      - maintenance_work_mem=64MB
+      - maintenance_work_mem=48MB
       - -c
-      - max_connections=30
+      - max_connections=25
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -26,7 +26,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    mem_limit: 300m
+    mem_limit: 256m
     networks:
       - bridgehub_internal
 
@@ -44,20 +44,27 @@ services:
     environment:
       NODE_ENV: production
       PORT: 5000
+      NODE_OPTIONS: --max-old-space-size=200
       DATABASE_URL: postgresql://${POSTGRES_USER:-bridgehub}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bridgehub}?schema=public
+    # Bind strictly to localhost so existing host Nginx can proxy without exposing port 5000 publicly
+    ports:
+      - "127.0.0.1:${HOST_API_PORT:-5000}:5000"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5000/v1/health/ready || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
-    mem_limit: 300m
+    mem_limit: 256m
     networks:
       - bridgehub_internal
 
+  # Optional standalone Caddy reverse proxy (only for dedicated VPS without host Nginx)
+  # Start with: docker compose --profile caddy up -d
   caddy:
     image: caddy:2-alpine
     container_name: bridgehub-caddy
+    profiles: ["caddy"]
     restart: unless-stopped
     depends_on:
       api:
