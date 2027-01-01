@@ -1,6 +1,6 @@
 datasource db {
   provider = "postgresql"
-  url      = env("DB_URL")
+  url      = env("DATABASE_URL")
 }
 
 generator client {
@@ -13,40 +13,101 @@ enum Role {
   CUSTOMER
 }
 
-enum ReservationStatus {
+enum TokenType {
+  REFRESH
+  RESET_PASSWORD
+  VERIFY_EMAIL
+}
+
+enum SpaceApprovalStatus {
   PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ReservationStatus {
+  PENDING_PAYMENT
   CONFIRMED
   CANCELLED
+  EXPIRED
+}
+
+enum PaymentMethod {
+  QRIS
+  VIRTUAL_ACCOUNT
+  EWALLET
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  EXPIRED
 }
 
 model User {
-  id        String   @id @default(uuid())
-  name      String
-  email     String   @unique
-  password  String
-  role      Role     @default(CUSTOMER)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id              String   @id @default(uuid())
+  name            String
+  email           String   @unique
+  password        String
+  role            Role     @default(CUSTOMER)
+  isEmailVerified Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  spaces       Space[]       @relation("VendorSpaces")
-  reservations Reservation[] @relation("CustomerReservations")
+  tokens         Token[]
+  spaces         Space[]       @relation("VendorSpaces")
+  approvedSpaces Space[]       @relation("AdminApprovedSpaces")
+  reservations   Reservation[] @relation("CustomerReservations")
+  auditLogs      AuditLog[]    @relation("ActorAuditLogs")
+}
+
+model Token {
+  id                String    @id @default(uuid())
+  tokenHash         String    @unique
+  familyId          String
+  userId            String
+  type              TokenType
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  replacedByTokenId String?
+  ipAddress         String?
+  userAgent         String?
+  createdAt         DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
 }
 
 model Space {
-  id           String   @id @default(uuid())
-  vendorId     String
-  name         String
-  description  String
-  address      String
-  pricePerHour Float
-  capacity     Int
-  isApproved   Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id              String              @id @default(uuid())
+  vendorId        String
+  name            String
+  description     String
+  address         String
+  imageUrl        String?
+  pricePerHour    Int
+  capacity        Int
+  openHour        Int                 @default(8)
+  closeHour       Int                 @default(22)
+  approvalStatus  SpaceApprovalStatus @default(PENDING)
+  rejectionReason String?
+  approvedAt      DateTime?
+  approvedById    String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
 
   vendor       User           @relation("VendorSpaces", fields: [vendorId], references: [id], onDelete: Cascade)
+  approvedBy   User?          @relation("AdminApprovedSpaces", fields: [approvedById], references: [id], onDelete: SetNull)
   amenities    SpaceAmenity[]
   reservations Reservation[]
+
+  @@index([vendorId])
+  @@index([approvalStatus])
 }
 
 model Amenity {
@@ -72,16 +133,60 @@ model SpaceAmenity {
 }
 
 model Reservation {
-  id         String            @id @default(uuid())
-  customerId String
-  spaceId    String
-  startTime  DateTime
-  endTime    DateTime
-  totalPrice Float
-  status     ReservationStatus @default(PENDING)
-  createdAt  DateTime          @default(now())
-  updatedAt  DateTime          @updatedAt
+  id            String            @id @default(uuid())
+  customerId    String
+  spaceId       String
+  startTime     DateTime
+  endTime       DateTime
+  totalPrice    Int
+  status        ReservationStatus @default(PENDING_PAYMENT)
+  expiresAt     DateTime?
+  cancelReason  String?
+  cancelledById String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
 
-  customer User  @relation("CustomerReservations", fields: [customerId], references: [id], onDelete: Cascade)
-  space    Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  customer User     @relation("CustomerReservations", fields: [customerId], references: [id], onDelete: Cascade)
+  space    Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  payment  Payment?
+
+  @@index([spaceId, startTime, endTime])
+  @@index([customerId])
+  @@index([status])
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  reservationId  String        @unique
+  amount         Int
+  method         PaymentMethod @default(QRIS)
+  status         PaymentStatus @default(PENDING)
+  idempotencyKey String        @unique
+  externalRef    String        @unique
+  paidAt         DateTime?
+  expiresAt      DateTime
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation("ActorAuditLogs", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([action])
+  @@index([createdAt])
 }

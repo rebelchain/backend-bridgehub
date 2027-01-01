@@ -3,16 +3,16 @@ const { password } = require('./custom.validation');
 
 const register = {
   body: Joi.object().keys({
-    email: Joi.string().required().email(),
+    email: Joi.string().required().email().trim().lowercase(),
     password: Joi.string().required().custom(password),
-    name: Joi.string().required(),
-    role: Joi.string().valid('ADMIN', 'VENDOR', 'CUSTOMER').default('CUSTOMER'),
+    name: Joi.string().required().trim().min(2).max(100),
+    role: Joi.string().valid('CUSTOMER', 'VENDOR').default('CUSTOMER'),
   }),
 };
 
 const login = {
   body: Joi.object().keys({
-    email: Joi.string().required(),
+    email: Joi.string().required().email().trim().lowercase(),
     password: Joi.string().required(),
   }),
 };
@@ -31,22 +31,17 @@ const refreshTokens = {
 
 const forgotPassword = {
   body: Joi.object().keys({
-    email: Joi.string().email().required(),
+    email: Joi.string().email().required().trim().lowercase(),
   }),
 };
 
 const resetPassword = {
   query: Joi.object().keys({
-    token: Joi.string().required(),
+    token: Joi.string().optional(),
   }),
   body: Joi.object().keys({
+    token: Joi.string().optional(),
     password: Joi.string().required().custom(password),
-  }),
-};
-
-const verifyEmail = {
-  query: Joi.object().keys({
-    token: Joi.string().required(),
   }),
 };
 
@@ -57,5 +52,4 @@ module.exports = {
   refreshTokens,
   forgotPassword,
   resetPassword,
-  verifyEmail,
 };

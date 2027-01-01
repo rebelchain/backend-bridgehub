@@ -6,11 +6,16 @@ const amenityRoute = require('./amenity.route');
 const spaceRoute = require('./space.route');
 const reservationRoute = require('./reservation.route');
 const dashboardRoute = require('./dashboard.route');
+const healthRoute = require('./health.route');
 const config = require('../../config/config');
 
 const router = express.Router();
 
 const defaultRoutes = [
+  {
+    path: '/health',
+    route: healthRoute,
+  },
   {
     path: '/auth',
     route: authRoute,
@@ -37,23 +42,12 @@ const defaultRoutes = [
   },
 ];
 
-const devRoutes = [
-  // routes available only in development mode
-  {
-    path: '/docs',
-    route: docsRoute,
-  },
-];
-
 defaultRoutes.forEach((route) => {
   router.use(route.path, route.route);
 });
 
-/* istanbul ignore next */
-if (config.env === 'development') {
-  devRoutes.forEach((route) => {
-    router.use(route.path, route.route);
-  });
+if (config.enableSwaggerDocs) {
+  router.use('/docs', docsRoute);
 }
 
 module.exports = router;

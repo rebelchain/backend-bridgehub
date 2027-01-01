@@ -1,53 +1,44 @@
-const httpStatus = require('http-status');
+const { Prisma } = require('@prisma/client');
 const config = require('../config/config');
 const logger = require('../config/logger');
 const ApiError = require('../utils/ApiError');
-const { Prisma } = require('@prisma/client');
+
+const handlePrismaClientError = (err) => {
+  switch (err.code) {
+    case 'P2002':
+      return new ApiError(409, `Duplicate field value: ${err.meta?.target || 'unique constraint'}`, true, err.stack);
+    case 'P2025':
+      return new ApiError(404, 'Requested record not found', true, err.stack);
+    case 'P2014':
+      return new ApiError(400, `Invalid relation ID: ${err.meta?.target || ''}`, true, err.stack);
+    case 'P2003':
+      return new ApiError(400, `Foreign key constraint failed: ${err.meta?.field_name || ''}`, true, err.stack);
+    default:
+      return new ApiError(500, 'Database operation failed', false, err.stack);
+  }
+};
 
 const errorConverter = (err, req, res, next) => {
   let error = err;
   if (!(error instanceof ApiError)) {
-    if (error.response) {
-      const message = error.response.data.message || error.response.data;
-      const statusCode = error.response.status || 500;
-
-      logger.info('handleAxiosError');
-      error = new ApiError(statusCode, message, false, err.stack);
-    } else if (err instanceof Prisma.PrismaClientKnownRequestError) {
-      logger.info('handlePrismaError');
+    if (err instanceof Prisma.PrismaClientKnownRequestError) {
       error = handlePrismaClientError(err);
     } else if (err instanceof Prisma.PrismaClientInitializationError) {
-      error = new ApiError(500, `Prisma Initialization Error: Database Connection Issues`);
+      error = new ApiError(503, 'Database connection unavailable', false, err.stack);
     } else if (err instanceof Prisma.PrismaClientValidationError) {
-      console.error(':', err.message);
-      error = new ApiError(500, `Prisma Validation Error: Invalid Input Data`);
+      error = new ApiError(400, 'Invalid database query payload', true, err.stack);
     } else {
-      // PENGAMAN 1: Jika statusCode tidak ada/undefined, paksa ke angka 500
-      const statusCode = error.statusCode || 500;
+      const statusCode = error.statusCode && typeof error.statusCode === 'number' ? error.statusCode : 500;
       const message = error.message || 'Internal Server Error';
-      error = new ApiError(statusCode, message, false, err.stack);
+      error = new ApiError(statusCode, message, statusCode < 500, err.stack);
     }
   }
   next(error);
 };
 
-const handlePrismaClientError = (err) => {
-  switch (err.code) {
-    case 'P2002':
-      return new ApiError(400, `Duplicate field value: ${err.meta?.target || ''}`, false, err.stack);
-    case 'P2014':
-      return new ApiError(400, `Invalid ID: ${err.meta?.target || ''}`, false, err.stack);
-    case 'P2003':
-      return new ApiError(400, `Invalid input data: ${err.meta?.target || ''}`, false, err.stack);
-    default:
-      return new ApiError(500, `Something went wrong: ${err.message}`, false, err.stack);
-  }
-};
-
 // eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, next) => {
   let { statusCode, message } = err;
-
 
   if (!statusCode || typeof statusCode !== 'number') {
     statusCode = 500;
@@ -61,16 +52,18 @@ const errorHandler = (err, req, res, next) => {
   res.locals.errorMessage = err.message;
 
   const response = {
+    success: false,
     code: statusCode,
     message: message || 'An error occurred',
+    requestId: req.id,
     ...(config.env === 'development' && { stack: err.stack }),
   };
 
-  if (config.env === 'development') {
-    logger.error(err);
+  if (config.env === 'development' || statusCode >= 500) {
+    logger.error(`[req:${req.id || '-'}] ${statusCode} - ${err.message}`, { stack: err.stack });
   }
 
-  res.status(statusCode).send(response);
+  res.status(statusCode).json(response);
 };
 
 module.exports = {

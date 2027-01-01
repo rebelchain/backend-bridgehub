@@ -1,58 +1,91 @@
 const catchAsync = require('../utils/catchAsync');
-const { authService, userService, tokenService, emailService } = require('../services');
+const ApiError = require('../utils/ApiError');
+const { sendSuccess } = require('../utils/response');
+const { authService } = require('../services');
 
-/**
- * Register (CUSTOMER, VENDOR, ADMIN)
- */
 const register = catchAsync(async (req, res) => {
-  const user = await userService.createUser(req.body);
-  const tokens = await tokenService.generateAuthTokens(user);
-
-  delete user.password;
-
-  res.status(201).send({ user, tokens });
+  const { user, tokens } = await authService.registerUser(req.body, req);
+  return sendSuccess(res, {
+    statusCode: 201,
+    message: 'Registration successful',
+    data: { user, tokens },
+  });
 });
 
-/**
- * Login user
- */
 const login = catchAsync(async (req, res) => {
   const { email, password } = req.body;
-  const user = await authService.loginUserWithEmailAndPassword(email, password);
-  const tokens = await tokenService.generateAuthTokens(user);
-
-  delete user.password;
-
-  res.status(200).send({ user, tokens });
+  const { user, tokens } = await authService.loginUserWithEmailAndPassword(email, password, req);
+  return sendSuccess(res, {
+    statusCode: 200,
+    message: 'Login successful',
+    data: { user, tokens },
+  });
 });
 
-/**
- * Logout user
- */
+const refreshTokens = catchAsync(async (req, res) => {
+  const { user, tokens } = await authService.refreshAuth(req.body.refreshToken, req);
+  return sendSuccess(res, {
+    statusCode: 200,
+    message: 'Tokens refreshed',
+    data: { user, tokens },
+  });
+});
+
 const logout = catchAsync(async (req, res) => {
-  await authService.logout(req.body?.refreshToken);
-
-  res.status(204).send();
+  await authService.logout(req.body.refreshToken);
+  return sendSuccess(res, {
+    statusCode: 200,
+    message: 'Logged out successfully',
+    data: null,
+  });
 });
 
-/**
- * Forgot password
- */
+const logoutAll = catchAsync(async (req, res) => {
+  await authService.logoutAll(req.user.id, req);
+  return sendSuccess(res, {
+    statusCode: 200,
+    message: 'All sessions revoked',
+    data: null,
+  });
+});
+
+const getMe = catchAsync(async (req, res) => {
+  return sendSuccess(res, {
+    statusCode: 200,
+    message: 'Current user profile',
+    data: req.user,
+  });
+});
+
 const forgotPassword = catchAsync(async (req, res) => {
-  const resetPasswordToken = await tokenService.generateResetPasswordToken(req.body.email);
-  await emailService.sendResetPasswordEmail(req.body.email, resetPasswordToken);
-  res.status(204).send();
+  await authService.forgotPassword(req.body.email, req);
+  return sendSuccess(res, {
+    statusCode: 200,
+    message: 'If the email is registered, a password reset link has been sent',
+    data: null,
+  });
 });
 
 const resetPassword = catchAsync(async (req, res) => {
-  await authService.resetPassword(req.query.token, req.body.password);
-  res.status(204).send();
+  const rawToken = req.body.token || req.query.token;
+  if (!rawToken) {
+    throw new ApiError(400, 'Reset password token is required');
+  }
+  await authService.resetPassword(rawToken, req.body.password, req);
+  return sendSuccess(res, {
+    statusCode: 200,
+    message: 'Password reset successful. Please log in again',
+    data: null,
+  });
 });
 
 module.exports = {
   register,
   login,
+  refreshTokens,
   logout,
+  logoutAll,
+  getMe,
   forgotPassword,
   resetPassword,
 };
