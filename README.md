@@ -1,30 +1,32 @@
 # BridgeHub Spaces backend API
 
-REST API for the BridgeHub coworking space booking and management platform. Built with Node.js, Express, Prisma ORM, and PostgreSQL, packaged for Docker Compose deployment on a 1 GB RAM VPS.
+[English version](README.en.md)
+
+REST API untuk platform booking dan manajemen coworking space **BridgeHub Spaces**. Dibangun menggunakan Node.js, Express, Prisma ORM, dan PostgreSQL, serta dioptimalkan untuk deployment Docker Compose pada VPS 1 GB RAM.
 
 - **Live base API:** `https://bridgehubspaces.duckdns.org/v1`
 - **Swagger UI:** `https://bridgehubspaces.duckdns.org/v1/docs`
-- **OpenAPI JSON (Postman import):** `https://bridgehubspaces.duckdns.org/v1/docs/openapi.json`
+- **OpenAPI JSON (import Postman):** `https://bridgehubspaces.duckdns.org/v1/docs/openapi.json`
 - **Health readiness probe:** `https://bridgehubspaces.duckdns.org/v1/health/ready`
 
-## Architecture overview
+## Arsitektur dan keamanan utama
 
-- **Security middleware:** `trust proxy`, `X-Request-Id` correlation headers, Helmet security headers, strict CORS origin whitelist, 100 KB JSON body limit, global/auth/sensitive rate limiters, and Joi validation with `stripUnknown`.
-- **Stateful authentication:** 15-minute JWT access tokens paired with 7-day opaque refresh tokens stored as SHA-256 hashes in PostgreSQL with `familyId` rotation and reuse detection. Public registration blocks the `ADMIN` role.
-- **Space approval workflow:** Vendor submissions start as `PENDING` and require `ADMIN` approval (`APPROVED` or `REJECTED` with reason) before appearing in the public catalog.
-- **Concurrency-safe reservations:** `POST /v1/reservations` acquires a transaction-scoped PostgreSQL advisory lock (`pg_advisory_xact_lock(hashtext(spaceId))`) to prevent concurrent double-booking, holding slots for 15 minutes (`PENDING_PAYMENT`).
-- **Simulated payment and webhooks:** `POST /v1/payments/webhook` verifies `X-Webhook-Signature` (HMAC-SHA256 via `crypto.timingSafeEqual`) and supports idempotent replays. Settled `PAID` payments automatically mark reservations `CONFIRMED` and trigger SMTP confirmation emails.
-- **Observability and audit trail:** Structured JSON logging in production, `/v1/health` and `/v1/health/ready` probes, parallel Admin/Vendor analytics, and an Admin `GET /v1/audit-logs` viewer.
+- **Hardening middleware:** `trust proxy`, header korelasi `X-Request-Id`, Helmet security headers, strict CORS whitelist, batas payload JSON 100 KB, rate limiter (global, auth, dan endpoint sensitif), serta validasi Joi dengan `stripUnknown`.
+- **Autentikasi stateful:** Access token JWT 15 menit yang dipasangkan dengan opaque refresh token 7 hari (disimpan sebagai hash SHA-256 di PostgreSQL) dengan rotasi `familyId` dan deteksi penggunaan ulang (*reuse detection*). Registrasi publik memblokir role `ADMIN`.
+- **Alur persetujuan space:** Pengajuan space dari Vendor otomatis berstatus `PENDING` dan wajib disetujui Admin (`APPROVED` atau `REJECTED` beserta alasan) sebelum tampil di katalog publik.
+- **Reservasi anti double-booking:** `POST /v1/reservations` menggunakan PostgreSQL advisory lock per transaksi (`pg_advisory_xact_lock(hashtext(spaceId))`) untuk mencegah bentrok jadwal paralel, dengan masa hold pembayaran 15 menit (`PENDING_PAYMENT`).
+- **Simulasi pembayaran dan webhook:** `POST /v1/payments/webhook` memverifikasi `X-Webhook-Signature` (HMAC-SHA256 menggunakan `crypto.timingSafeEqual`) serta mendukung idempotent replay. Pembayaran `PAID` otomatis mengubah reservasi menjadi `CONFIRMED` dan mengirim email konfirmasi SMTP.
+- **Observabilitas dan audit trail:** Structured JSON logging di production, endpoint `/v1/health` dan `/v1/health/ready`, analitik paralel untuk Admin dan Vendor, serta endpoint `GET /v1/audit-logs` khusus Admin.
 
 ## Tech stack
 
 - **Runtime:** Node.js 20 Alpine
 - **Framework:** Express 4, Passport JWT, Joi, Winston, Morgan
-- **Database:** PostgreSQL 16 Alpine with Prisma 5 ORM
-- **Documentation:** Swagger UI & OpenAPI 3.0 (`swagger-jsdoc`)
-- **Deployment:** Docker Compose (`postgres` + `api` bound to `127.0.0.1:5000`, optional Caddy profile, host Nginx SSL)
+- **Database:** PostgreSQL 16 Alpine dengan Prisma 5 ORM
+- **Dokumentasi:** Swagger UI & OpenAPI 3.0 (`swagger-jsdoc`)
+- **Deployment:** Docker Compose (`postgres` + `api` pada `127.0.0.1:5000`, profil Caddy opsional, Nginx SSL host)
 
-## Local development
+## Pengembangan lokal
 
 ```bash
 git clone https://github.com/rebelchain/backend-bridgehub.git
@@ -33,7 +35,7 @@ npm install
 cp .env.example .env
 ```
 
-Start a local PostgreSQL 16 container:
+Jalankan container PostgreSQL 16 lokal:
 
 ```bash
 docker run -d --name bridgehub-pg \
@@ -44,7 +46,7 @@ docker run -d --name bridgehub-pg \
   postgres:16-alpine
 ```
 
-Sync schema, seed demo data, and start the dev server:
+Sinkronkan schema, jalankan seed data demo, dan nyalakan server dev:
 
 ```bash
 npx prisma generate
@@ -53,39 +55,39 @@ npm run seed
 npm run dev
 ```
 
-## Demo seed accounts
+## Akun demo seed
 
-Created idempotently by `npm run seed` (passwords can be overridden via `SEED_ADMIN_PASSWORD`, `SEED_VENDOR_PASSWORD`, and `SEED_CUSTOMER_PASSWORD`):
+Dibuat secara idempotent melalui `npm run seed` (password dapat diubah melalui env `SEED_ADMIN_PASSWORD`, `SEED_VENDOR_PASSWORD`, dan `SEED_CUSTOMER_PASSWORD`):
 
-| Role | Email | Default password |
+| Role | Email | Password default |
 | :--- | :--- | :--- |
 | `ADMIN` | `admin@bridgehub.id` | `Admin1234!` |
 | `VENDOR` | `vendor@bridgehub.id` | `Vendor1234!` |
 | `CUSTOMER` | `customer@bridgehub.id` | `Customer1234!` |
 
-## Testing guide
+## Panduan testing
 
-### Automated test suite and lint
+### Automated test suite dan lint
 
 ```bash
 npm test
 npm run lint
 ```
 
-The test suite covers privilege escalation blocking, refresh token rotation and reuse detection, password hash stripping, space approval RBAC, hourly availability slots, anti-IDOR reservation guards, HMAC webhook verification, idempotency replay, dashboard RBAC, and OpenAPI contract validation.
+Test suite mencakup pemblokiran privilege escalation (`ADMIN` register), rotasi dan deteksi reuse refresh token, sanitasi hash password, RBAC approval space, kalkulasi slot ketersediaan per jam, proteksi anti-IDOR reservasi, verifikasi signature HMAC webhook, idempotency replay, RBAC dashboard, dan validasi kontrak OpenAPI.
 
-### Manual testing with Swagger UI or Postman
+### Testing manual via Swagger UI atau Postman
 
-1. Open `https://bridgehubspaces.duckdns.org/v1/docs` (or `http://localhost:5000/v1/docs`).
-2. For Postman, click **Import** and paste `https://bridgehubspaces.duckdns.org/v1/docs/openapi.json`.
-3. Call `POST /v1/auth/login` with one of the seed accounts, copy `data.tokens.access.token`, and authorize with Bearer token.
-4. Test the full flow:
-   - `GET /v1/spaces` (returns only `APPROVED` spaces)
-   - `GET /v1/spaces/:spaceId/availability?date=2028-06-15` (returns hourly slots)
-   - `POST /v1/reservations` (creates 15-minute `PENDING_PAYMENT` hold + `Payment`)
-   - `POST /v1/payments/:paymentId/simulate` (marks `PAID` and auto-confirms reservation)
-   - `GET /v1/audit-logs` as `ADMIN` (inspect security and business trail)
+1. Buka `https://bridgehubspaces.duckdns.org/v1/docs` (atau `http://localhost:5000/v1/docs`).
+2. Di Postman, klik **Import** lalu masukkan URL `https://bridgehubspaces.duckdns.org/v1/docs/openapi.json`.
+3. Panggil `POST /v1/auth/login` dengan akun seed, salin `data.tokens.access.token`, lalu masukkan ke tombol **Authorize** (Bearer token).
+4. Uji alur end-to-end:
+   - `GET /v1/spaces` (hanya mengembalikan space `APPROVED`)
+   - `GET /v1/spaces/:spaceId/availability?date=2028-06-15` (menampilkan slot jam real-time)
+   - `POST /v1/reservations` (membuat hold `PENDING_PAYMENT` 15 menit + record `Payment`)
+   - `POST /v1/payments/:paymentId/simulate` (mengubah status menjadi `PAID` dan auto-`CONFIRMED`)
+   - `GET /v1/audit-logs` sebagai `ADMIN` (melihat jejak audit keamanan dan transaksi)
 
-## Production deployment
+## Deployment production
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the complete 1 GB RAM VPS setup, Docker Compose commands, firewall rules, and daily `pg_dump` backup cron job.
+Lihat [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) untuk panduan lengkap setup VPS 1 GB RAM, perintah Docker Compose, aturan firewall, dan cron backup `pg_dump` harian.
