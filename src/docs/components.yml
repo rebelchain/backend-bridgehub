@@ -5,19 +5,29 @@ components:
       properties:
         id:
           type: string
+          format: uuid
+        name:
+          type: string
         email:
           type: string
           format: email
-        name:
-          type: string
         role:
           type: string
-          enum: [user, admin]
+          enum: [CUSTOMER, VENDOR, ADMIN]
+        isEmailVerified:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
       example:
-        id: 5ebac534954b54139806c112
-        email: fake@example.com
-        name: fake name
-        role: user
+        id: 11111111-1111-4111-8111-111111111111
+        name: Alex Pratama
+        email: customer@bridgehub.id
+        role: CUSTOMER
+        isEmailVerified: true
 
     Token:
       type: object
@@ -27,9 +37,6 @@ components:
         expires:
           type: string
           format: date-time
-      example:
-        token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1ZWJhYzUzNDk1NGI1NDEzOTgwNmMxMTIiLCJpYXQiOjE1ODkyOTg0ODQsImV4cCI6MTU4OTMwMDI4NH0.m1U63blB0MLej_WfB7yC2FTMnCziif9X8yzwDEfJXAg
-        expires: 2020-05-12T16:18:04.793Z
 
     AuthTokens:
       type: object
@@ -39,15 +46,116 @@ components:
         refresh:
           $ref: '#/components/schemas/Token'
 
+    Amenity:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        icon:
+          type: string
+          nullable: true
+      example:
+        id: 22222222-2222-4222-8222-222222222222
+        name: High-Speed WiFi
+        icon: wifi
+
+    Space:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        vendorId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        address:
+          type: string
+        imageUrl:
+          type: string
+          nullable: true
+        pricePerHour:
+          type: integer
+        capacity:
+          type: integer
+        openHour:
+          type: integer
+        closeHour:
+          type: integer
+        approvalStatus:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+        rejectionReason:
+          type: string
+          nullable: true
+        approvedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    AvailabilitySlot:
+      type: object
+      properties:
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        label:
+          type: string
+          example: '09:00 - 10:00'
+        status:
+          type: string
+          enum: [AVAILABLE, BOOKED, PAST]
+
+    PaginationMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        totalItems:
+          type: integer
+        totalPages:
+          type: integer
+        requestId:
+          type: string
+          format: uuid
+
     Error:
       type: object
       properties:
+        success:
+          type: boolean
+          example: false
         code:
-          type: number
+          type: integer
         message:
           type: string
+        requestId:
+          type: string
+          format: uuid
 
   responses:
+    BadRequest:
+      description: Validation or bad request error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            code: 400
+            message: Invalid request payload
+            requestId: 33333333-3333-4333-8333-333333333333
     DuplicateEmail:
       description: Email already taken
       content:
@@ -55,8 +163,10 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
-            code: 400
+            success: false
+            code: 409
             message: Email already taken
+            requestId: 33333333-3333-4333-8333-333333333333
     Unauthorized:
       description: Unauthorized
       content:
@@ -64,8 +174,10 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
+            success: false
             code: 401
             message: Please authenticate
+            requestId: 33333333-3333-4333-8333-333333333333
     Forbidden:
       description: Forbidden
       content:
@@ -73,17 +185,32 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
+            success: false
             code: 403
             message: Forbidden
+            requestId: 33333333-3333-4333-8333-333333333333
     NotFound:
-      description: Not found
+      description: Resource not found
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
           example:
+            success: false
             code: 404
             message: Not found
+            requestId: 33333333-3333-4333-8333-333333333333
+    Conflict:
+      description: Resource or slot conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            code: 409
+            message: Conflict
+            requestId: 33333333-3333-4333-8333-333333333333
 
   securitySchemes:
     bearerAuth:

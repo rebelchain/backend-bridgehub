@@ -173,3 +173,77 @@ module.exports = router;
  *     responses:
  *       "200": { description: Space approval status updated }
  */
+
+/**
+ * @swagger
+ * /spaces/{spaceId}:
+ *   get:
+ *     summary: Get detail of an approved coworking space
+ *     tags: [Spaces]
+ *     parameters:
+ *       - in: path
+ *         name: spaceId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       "200":
+ *         description: Space detail retrieved
+ *       "404":
+ *         $ref: '#/components/responses/NotFound'
+ *   patch:
+ *     summary: Update a coworking space (owner Vendor or Admin)
+ *     tags: [Spaces]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: spaceId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name: { type: string }
+ *               description: { type: string }
+ *               pricePerHour: { type: integer }
+ *               capacity: { type: integer }
+ *               address: { type: string }
+ *               imageUrl: { type: string }
+ *               openHour: { type: integer }
+ *               closeHour: { type: integer }
+ *               amenityIds:
+ *                 type: array
+ *                 items: { type: string, format: uuid }
+ *     responses:
+ *       "200":
+ *         description: Space updated transactionally
+ *       "401":
+ *         $ref: '#/components/responses/Unauthorized'
+ *       "403":
+ *         $ref: '#/components/responses/Forbidden'
+ *       "404":
+ *         $ref: '#/components/responses/NotFound'
+ *   delete:
+ *     summary: Delete or take down a coworking space (owner Vendor or Admin)
+ *     tags: [Spaces]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: spaceId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       "200":
+ *         description: Space deleted
+ *       "401":
+ *         $ref: '#/components/responses/Unauthorized'
+ *       "403":
+ *         $ref: '#/components/responses/Forbidden'
+ *       "404":
+ *         $ref: '#/components/responses/NotFound'
+ */
