@@ -6,10 +6,22 @@ const spaceController = require('../../controllers/space.controller');
 
 const router = express.Router();
 
+router.get('/mine', auth('manageSpaces'), validate(spaceValidation.getSpaces), spaceController.getMySpaces);
+router.get('/admin', auth('approveSpaces'), validate(spaceValidation.getSpaces), spaceController.getAdminSpaces);
+
 router
   .route('/')
   .post(auth('manageSpaces'), validate(spaceValidation.createSpace), spaceController.createSpace)
   .get(validate(spaceValidation.getSpaces), spaceController.getSpaces);
+
+router.get('/:spaceId/availability', validate(spaceValidation.getAvailability), spaceController.getAvailability);
+
+router.patch(
+  '/:spaceId/approval',
+  auth('approveSpaces'),
+  validate(spaceValidation.reviewSpaceApproval),
+  spaceController.reviewSpaceApproval,
+);
 
 router
   .route('/:spaceId')
@@ -23,15 +35,14 @@ module.exports = router;
  * @swagger
  * tags:
  *   name: Spaces
- *   description: Coworking space catalog and management
+ *   description: Coworking space catalog, admin approval workflow, and availability slots
  */
 
 /**
  * @swagger
  * /spaces:
  *   post:
- *     summary: Create a coworking space
- *     description: Vendors can register new spaces. Requires 'manageSpaces' permission.
+ *     summary: Create a coworking space (starts as PENDING)
  *     tags: [Spaces]
  *     security:
  *       - bearerAuth: []
@@ -41,110 +52,146 @@ module.exports = router;
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - name
- *               - description
- *               - pricePerHour
- *               - address
- *               - capacity
+ *             required: [name, description, pricePerHour, address, capacity]
  *             properties:
- *               name:
- *                 type: string
- *               description:
- *                 type: string
- *               pricePerHour:
- *                 type: number
- *               address:
- *                 type: string
- *               capacity:
- *                 type: integer
- *               amenities:
+ *               name: { type: string }
+ *               description: { type: string }
+ *               pricePerHour: { type: integer }
+ *               address: { type: string }
+ *               capacity: { type: integer }
+ *               imageUrl: { type: string }
+ *               openHour: { type: integer, default: 8 }
+ *               closeHour: { type: integer, default: 22 }
+ *               amenityIds:
  *                 type: array
- *                 items:
- *                   type: string
- *                 description: Array of Amenity IDs
- *             example:
- *               name: "Executive Meeting Room"
- *               description: "Ruang rapat premium dengan proyektor 4K"
- *               pricePerHour: 150000
- *               address: "Gedung Cyber, Lt 3, Jakarta Selatan"
- *               capacity: 12
- *               amenities: ["60d0fe4f5311236168a109cb"]
+ *                 items: { type: string, format: uuid }
  *     responses:
- *       "201":
- *         description: Created
- *       "401":
- *         $ref: '#/components/responses/Unauthorized'
- *       "403":
- *         $ref: '#/components/responses/Forbidden'
- *
+ *       "201": { description: Space created with PENDING approvalStatus }
  *   get:
- *     summary: Get all coworking spaces
- *     description: Retrieve the catalog of all spaces. Accessible by anyone (Public).
+ *     summary: Browse APPROVED coworking spaces with filtering, sorting, and pagination
  *     tags: [Spaces]
  *     parameters:
  *       - in: query
  *         name: name
- *         schema:
- *           type: string
- *         description: Search space by name
+ *         schema: { type: string }
  *       - in: query
  *         name: minPrice
- *         schema:
- *           type: number
- *         description: Minimum price per hour
+ *         schema: { type: integer }
  *       - in: query
  *         name: maxPrice
- *         schema:
- *           type: number
- *         description: Maximum price per hour
+ *         schema: { type: integer }
+ *       - in: query
+ *         name: minCapacity
+ *         schema: { type: integer }
+ *       - in: query
+ *         name: amenityId
+ *         schema: { type: string, format: uuid }
  *       - in: query
  *         name: sortBy
- *         schema:
- *           type: string
- *         description: sort by query in the form of field:desc/asc (ex. pricePerHour:asc)
- *       - in: query
- *         name: limit
- *         schema:
- *           type: integer
- *           minimum: 1
- *         default: 10
- *         description: Maximum number of spaces per page
+ *         schema: { type: string, example: "pricePerHour:asc" }
  *       - in: query
  *         name: page
- *         schema:
- *           type: integer
- *           minimum: 1
- *           default: 1
- *         description: Page number
+ *         schema: { type: integer, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 12 }
  *     responses:
- *       "200":
- *         description: OK
+ *       "200": { description: Paginated list of APPROVED spaces }
+ */
+
+/**
+ * @swagger
+ * /spaces/mine:
+ *   get:
+ *     summary: List spaces owned by the authenticated vendor (all approval statuses)
+ *     tags: [Spaces]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       "200": { description: Paginated list of vendor spaces }
+ */
+
+/**
+ * @swagger
+ * /spaces/admin:
+ *   get:
+ *     summary: List all spaces across all approval statuses for admin moderation
+ *     tags: [Spaces]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: approvalStatus
+ *         schema: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+ *     responses:
+ *       "200": { description: Paginated moderation list }
+ */
+
+/**
+ * @swagger
+ * /spaces/{spaceId}/availability:
+ *   get:
+ *     summary: Get hourly availability slots (AVAILABLE, BOOKED, PAST) for a given date
+ *     tags: [Spaces]
+ *     parameters:
+ *       - in: path
+ *         name: spaceId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: date
+ *         required: true
+ *         schema: { type: string, example: "2028-06-15" }
+ *     responses:
+ *       "200": { description: Hourly slots for the requested date }
+ *       "404": { description: Approved space not found }
+ */
+
+/**
+ * @swagger
+ * /spaces/{spaceId}/approval:
+ *   patch:
+ *     summary: Approve or reject a space submission (Admin only)
+ *     tags: [Spaces]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: spaceId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [approvalStatus]
+ *             properties:
+ *               approvalStatus: { type: string, enum: [APPROVED, REJECTED] }
+ *               rejectionReason: { type: string }
+ *     responses:
+ *       "200": { description: Space approval status updated }
  */
 
 /**
  * @swagger
  * /spaces/{spaceId}:
  *   get:
- *     summary: Get a specific coworking space
- *     description: Fetch details of a single space by its ID. Accessible by anyone (Public).
+ *     summary: Get detail of an approved coworking space
  *     tags: [Spaces]
  *     parameters:
  *       - in: path
  *         name: spaceId
  *         required: true
- *         schema:
- *           type: string
- *         description: Space ID
+ *         schema: { type: string, format: uuid }
  *     responses:
  *       "200":
- *         description: OK
+ *         description: Space detail retrieved
  *       "404":
  *         $ref: '#/components/responses/NotFound'
- *
  *   patch:
- *     summary: Update a coworking space
- *     description: Vendors can update their own spaces. Admins can update any space. Requires 'manageSpaces' permission.
+ *     summary: Update a coworking space (owner Vendor or Admin)
  *     tags: [Spaces]
  *     security:
  *       - bearerAuth: []
@@ -152,9 +199,7 @@ module.exports = router;
  *       - in: path
  *         name: spaceId
  *         required: true
- *         schema:
- *           type: string
- *         description: Space ID
+ *         schema: { type: string, format: uuid }
  *     requestBody:
  *       required: true
  *       content:
@@ -162,25 +207,28 @@ module.exports = router;
  *           schema:
  *             type: object
  *             properties:
- *               name:
- *                 type: string
- *               pricePerHour:
- *                 type: number
- *             example:
- *               pricePerHour: 175000
+ *               name: { type: string }
+ *               description: { type: string }
+ *               pricePerHour: { type: integer }
+ *               capacity: { type: integer }
+ *               address: { type: string }
+ *               imageUrl: { type: string }
+ *               openHour: { type: integer }
+ *               closeHour: { type: integer }
+ *               amenityIds:
+ *                 type: array
+ *                 items: { type: string, format: uuid }
  *     responses:
  *       "200":
- *         description: OK
+ *         description: Space updated transactionally
  *       "401":
  *         $ref: '#/components/responses/Unauthorized'
  *       "403":
  *         $ref: '#/components/responses/Forbidden'
  *       "404":
  *         $ref: '#/components/responses/NotFound'
- *
  *   delete:
- *     summary: Delete a coworking space
- *     description: Vendors can delete their spaces. Admins can delete any space. Requires 'manageSpaces' permission.
+ *     summary: Delete or take down a coworking space (owner Vendor or Admin)
  *     tags: [Spaces]
  *     security:
  *       - bearerAuth: []
@@ -188,12 +236,10 @@ module.exports = router;
  *       - in: path
  *         name: spaceId
  *         required: true
- *         schema:
- *           type: string
- *         description: Space ID
+ *         schema: { type: string, format: uuid }
  *     responses:
- *       "204":
- *         description: No content
+ *       "200":
+ *         description: Space deleted
  *       "401":
  *         $ref: '#/components/responses/Unauthorized'
  *       "403":

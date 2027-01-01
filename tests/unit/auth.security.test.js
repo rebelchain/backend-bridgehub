@@ -157,4 +157,88 @@ describe('Gate 2 Security & Stateful Auth Controls', () => {
     const items = result.items || result;
     expect(items[0].password).toBeUndefined();
   });
+
+  test('logout revokes the presented refresh token in DB', async () => {
+    const rawToken = 'active-refresh-token-to-logout';
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    prisma.token.findUnique.mockResolvedValue({
+      id: 'tok-logout-1',
+      tokenHash,
+      type: 'REFRESH',
+      revokedAt: null,
+    });
+    prisma.token.update.mockResolvedValue({ id: 'tok-logout-1', revokedAt: new Date() });
+
+    const res = await request(app).post('/v1/auth/logout').send({ refreshToken: rawToken });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(prisma.token.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'tok-logout-1' },
+        data: expect.objectContaining({ revokedAt: expect.any(Date) }),
+      }),
+    );
+  });
+
+  test('logout-all revokes all active refresh tokens for the user and writes AuditLog', async () => {
+    const userId = '44444444-4444-4444-8444-444444444444';
+    const accessToken = tokenService.generateAccessToken({ id: userId, role: 'CUSTOMER' }).token;
+
+    prisma.user.findUnique.mockResolvedValue({
+      id: userId,
+      name: 'Bob',
+      email: 'bob@example.com',
+      role: 'CUSTOMER',
+      isEmailVerified: true,
+    });
+    prisma.token.updateMany.mockResolvedValue({ count: 3 });
+
+    const res = await request(app).post('/v1/auth/logout-all').set('Authorization', `Bearer ${accessToken}`);
+
+    expect(res.status).toBe(200);
+    expect(prisma.token.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId, type: 'REFRESH', revokedAt: null },
+      }),
+    );
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'USER_LOGOUT_ALL', actorId: userId }),
+      }),
+    );
+  });
+
+  test('GET /v1/auth/me requires Bearer token and returns safe user profile', async () => {
+    const unauth = await request(app).get('/v1/auth/me');
+    expect(unauth.status).toBe(401);
+
+    const userId = '55555555-5555-4555-8555-555555555555';
+    const accessToken = tokenService.generateAccessToken({ id: userId, role: 'VENDOR' }).token;
+    prisma.user.findUnique.mockResolvedValue({
+      id: userId,
+      name: 'Vendor One',
+      email: 'vendor1@example.com',
+      role: 'VENDOR',
+      isEmailVerified: true,
+    });
+
+    const res = await request(app).get('/v1/auth/me').set('Authorization', `Bearer ${accessToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.email).toBe('vendor1@example.com');
+    expect(res.body.data.password).toBeUndefined();
+  });
+
+  test('forgot-password returns generic 200 for unknown email (anti-enumeration)', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+
+    const res = await request(app).post('/v1/auth/forgot-password').send({
+      email: 'nonexistent@example.com',
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(prisma.token.create).not.toHaveBeenCalled();
+  });
 });

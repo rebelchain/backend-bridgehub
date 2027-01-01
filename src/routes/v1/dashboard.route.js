@@ -4,7 +4,9 @@ const dashboardController = require('../../controllers/dashboard.controller');
 
 const router = express.Router();
 
-router.route('/').get(auth('getAdminDashboard'), dashboardController.getAdminStats);
+router.get('/', auth('getAdminDashboard'), dashboardController.getAdminStats);
+router.get('/admin', auth('getAdminDashboard'), dashboardController.getAdminStats);
+router.get('/vendor', auth('getVendorDashboard'), dashboardController.getVendorStats);
 
 module.exports = router;
 
@@ -12,41 +14,37 @@ module.exports = router;
  * @swagger
  * tags:
  *   name: Dashboard
- *   description: Admin dashboard statistics and aggregations
+ *   description: Aggregated platform and vendor analytics
  */
 
 /**
  * @swagger
- * /dashboard:
+ * /dashboard/admin:
  *   get:
- *     summary: Get global platform statistics
- *     description: Retrieve total users, spaces, reservations, and revenue. Only accessible by admins.
+ *     summary: Get global platform statistics (Admin only)
  *     tags: [Dashboard]
  *     security:
  *       - bearerAuth: []
  *     responses:
  *       "200":
- *         description: OK
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 totalUsers:
- *                   type: integer
- *                   example: 150
- *                 activeVendors:
- *                   type: integer
- *                   example: 25
- *                 totalSpaces:
- *                   type: integer
- *                   example: 40
- *                 totalReservations:
- *                   type: integer
- *                   example: 320
- *                 totalRevenue:
- *                   type: integer
- *                   example: 45000000
+ *         description: Global counts and paid revenue retrieved
+ *       "401":
+ *         $ref: '#/components/responses/Unauthorized'
+ *       "403":
+ *         $ref: '#/components/responses/Forbidden'
+ */
+
+/**
+ * @swagger
+ * /dashboard/vendor:
+ *   get:
+ *     summary: Get statistics scoped to the authenticated vendor's spaces
+ *     tags: [Dashboard]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       "200":
+ *         description: Vendor space counts, bookings, and paid revenue retrieved
  *       "401":
  *         $ref: '#/components/responses/Unauthorized'
  *       "403":

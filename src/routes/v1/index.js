@@ -5,7 +5,9 @@ const docsRoute = require('./docs.route');
 const amenityRoute = require('./amenity.route');
 const spaceRoute = require('./space.route');
 const reservationRoute = require('./reservation.route');
+const paymentRoute = require('./payment.route');
 const dashboardRoute = require('./dashboard.route');
+const auditRoute = require('./audit.route');
 const healthRoute = require('./health.route');
 const config = require('../../config/config');
 
@@ -37,8 +39,16 @@ const defaultRoutes = [
     route: reservationRoute,
   },
   {
+    path: '/payments',
+    route: paymentRoute,
+  },
+  {
     path: '/dashboard',
     route: dashboardRoute,
+  },
+  {
+    path: '/audit-logs',
+    route: auditRoute,
   },
 ];
 

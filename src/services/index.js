@@ -5,4 +5,5 @@ module.exports.userService = require('./user.service');
 module.exports.amenityService = require('./amenity.service');
 module.exports.spaceService = require('./space.service');
 module.exports.reservationService = require('./reservation.service');
+module.exports.paymentService = require('./payment.service');
 module.exports.auditService = require('./audit.service');
