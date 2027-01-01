@@ -46,6 +46,11 @@ describe('Gate 1-3 OpenAPI Contract & Health Probes', () => {
       '/amenities/{amenityId}',
       '/users',
       '/users/{userId}',
+      '/reservations',
+      '/reservations/{reservationId}',
+      '/reservations/{reservationId}/cancel',
+      '/payments/webhook',
+      '/payments/{paymentId}/simulate',
     ];
 
     requiredPaths.forEach((requiredPath) => {
